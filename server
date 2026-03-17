@@ -1,0 +1,86 @@
+// server.js
+const express = require('express');
+const cors = require('cors');
+
+const app = express();
+
+// إعدادات الميدل وير (Middleware)
+app.use(express.json());
+// السماح للواجهة الأمامية بالاتصال بالخادم
+app.use(cors());
+
+// قاعدة بيانات وهمية (في الذاكرة) لأغراض التجربة والتشغيل الأولي
+let waitlist = [];
+let currentId = 1;
+
+// مسار فحص حالة الخادم (Health Check) - مفيد عند الرفع على الاستضافة
+app.get('/api/health', (req, res) => {
+    res.status(200).json({ status: 'active', message: 'الخادم يعمل بشكل ممتاز ☕' });
+});
+
+// مسار تسجيل حجز جديد في الطابور
+app.post('/api/reserve', (req, res) => {
+    try {
+        const { name, partySize, phone } = req.body;
+        
+        // التحقق من صحة المدخلات
+        if (!name || !partySize || !phone) {
+            return res.status(400).json({ error: 'الرجاء إدخال جميع البيانات (الاسم، رقم الجوال، عدد الأشخاص).' });
+        }
+
+        const newReservation = {
+            id: currentId++,
+            name,
+            partySize,
+            phone,
+            status: 'waiting', // الحالات الممكنة: waiting, seated, cancelled
+            timestamp: new Date()
+        };
+
+        waitlist.push(newReservation);
+        
+        // حساب عدد الأشخاص في الطابور والوقت المتوقع
+        const peopleAhead = waitlist.filter(r => r.status === 'waiting' && r.id < newReservation.id).length;
+        const estimatedWaitTime = peopleAhead * 5; // 5 دقائق لكل حجز كتقدير مبدئي
+
+        res.status(201).json({
+            success: true,
+            message: 'تم تسجيل الحجز بنجاح',
+            data: { ...newReservation, peopleAhead, estimatedWaitTime }
+        });
+    } catch (error) {
+        console.error('خطأ في نظام الحجز:', error);
+        res.status(500).json({ error: 'حدث خطأ داخلي في الخادم.' });
+    }
+});
+
+// مسار الشات بوت التفاعلي
+app.post('/api/chat', (req, res) => {
+    try {
+        const { message } = req.body;
+        if (!message) return res.status(400).json({ error: 'الرسالة فارغة.' });
+
+        const text = message.toLowerCase();
+        let reply = "عذراً، لم أفهم طلبك جيداً. يمكنك سؤالي عن المنيو، أو أوقات العمل، أو حالة طابور الانتظار.";
+
+        // منطق مبسط للمحادثة
+        if (text.includes('منيو') || text.includes('قهوة') || text.includes('قائمة')) {
+            reply = "نقدم تشكيلة مميزة من القهوة المختصة: V60، فلات وايت، كولد برو، بالإضافة إلى الحلويات المخبوزة طازجاً. ☕🍰";
+        } else if (text.includes('حجز') || text.includes('طابور')) {
+            reply = "يمكنك تسجيل حجزك عبر النموذج المخصص، وسأقوم بتحديثك بدورك فوراً!";
+        } else if (text.includes('وقت') || text.includes('متى') || text.includes('انتظار')) {
+            reply = "يعتمد وقت الانتظار على عدد الزوار الحالي، في المتوسط يستغرق الأمر من 10 إلى 15 دقيقة.";
+        }
+
+        res.status(200).json({ reply });
+    } catch (error) {
+        console.error('خطأ في الشات بوت:', error);
+        res.status(500).json({ error: 'خدمة المحادثة غير متوفرة حالياً.' });
+    }
+});
+
+// تحديد المنفذ (PORT) - ضروري جداً للاستضافات السحابية
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+    console.log(`🚀 الخادم يعمل بنجاح على المنفذ ${PORT}`);
+});
